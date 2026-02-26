@@ -191,22 +191,27 @@ class QuartzGameInstance(PsUtilNetStat, GameInstance):
         if (time.monotonic() - self.__game_last_grab) * 1000 < self.refresh_rate:
             return self.__game_last_image
 
-        imgref = Quartz.CGWindowListCreateImageFromArray(
-            Quartz.CGRectNull,
-            [self.wid],
-            Quartz.kCGWindowImageBoundsIgnoreFraming,
+        # Use region-based capture via CGWindowListCreateImage instead of
+        # CGWindowListCreateImageFromArray, which is broken on macOS 15+.
+        # Use kCGWindowListOptionIncludingWindow to capture only the game
+        # window, excluding RuneKit's own overlay windows above it.
+        pos = self.get_position()  # already excludes title bar
+        imgref = Quartz.CGWindowListCreateImage(
+            Quartz.CGRect(
+                Quartz.CGPoint(pos.x(), pos.y()),
+                Quartz.CGSize(pos.width(), pos.height()),
+            ),
+            Quartz.kCGWindowListOptionIncludingWindow,
+            self.wid,
+            Quartz.kCGWindowImageDefault,
         )
         if not imgref:
             self.manager.request_accessibility_popup.emit()
             raise NoCapturePermission
 
         out = cgimageref_to_image(imgref)
-        self.logger.debug("grab_game: raw image=%dx%d, scale=%f", out.width, out.height, self.get_scaling())
-        tb = self._get_title_bar_height()
         scale = self.get_scaling()
-        tb_px = int(tb * scale)
-        if tb_px > 0:
-            out = out.crop((0, tb_px, out.width, out.height))
+        self.logger.debug("grab_game: raw image=%dx%d, scale=%f", out.width, out.height, scale)
         if scale > 1:
             out = out.resize(
                 (int(out.width / scale), int(out.height / scale)), Image.NEAREST

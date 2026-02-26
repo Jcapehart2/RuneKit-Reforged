@@ -78,7 +78,9 @@ class DesktopWideOverlay(QMainWindow):
         instance_pos = instance.get_position()
         gfx = QGraphicsRectItem(0, 0, instance_pos.width(), instance_pos.height())
         gfx.setPen(self.transparent_pen)
-        gfx.setPos(instance_pos.x(), instance_pos.y())
+        # HACK: hardcoded Y offset correction for macOS overlay positioning
+        overlay_y_offset = -60
+        gfx.setPos(instance_pos.x(), instance_pos.y() + overlay_y_offset)
         self.scene.addItem(gfx)
         self._instances[instance.wid] = gfx
         self.logger.debug("add_instance: game_pos=%s, gfx_pos=(%f,%f)", instance_pos, gfx.pos().x(), gfx.pos().y())
@@ -98,7 +100,9 @@ class DesktopWideOverlay(QMainWindow):
     def on_instance_moved(self, instance, pos: QRect):
         rect = self._instances[instance.wid]
         rect.setRect(0, 0, pos.width(), pos.height())
-        rect.setPos(pos.x(), pos.y())
+        # HACK: hardcoded Y offset correction for macOS overlay positioning
+        overlay_y_offset = -60
+        rect.setPos(pos.x(), pos.y() + overlay_y_offset)
 
     def check_compatibility(self):
         QTimer.singleShot(300, self._check_compatibility)

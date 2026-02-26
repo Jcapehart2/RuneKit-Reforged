@@ -32,7 +32,7 @@ def setup_logging():
 
     # Console: INFO and above
     console_handler = logging.StreamHandler()
-    console_handler.setLevel(logging.DEBUG)
+    console_handler.setLevel(logging.INFO)
     console_handler.setFormatter(logging.Formatter("%(levelname)s:%(name)s:%(message)s"))
     root_logger.addHandler(console_handler)
 
