@@ -183,6 +183,7 @@ class OverlayApi(QObject):
     def overlay_rect(
         self, color: int, x: int, y: int, w: int, h: int, timeout: int, line_width: int
     ):
+        self.logger.debug("overlay_rect: x=%d y=%d w=%d h=%d", x, y, w, h)
         pen = QPen(decode_color(color))
         pen.setWidthF(max(1.0, line_width / 10))
 

@@ -56,11 +56,14 @@ class DesktopWideOverlay(QMainWindow):
         self.view.setStyleSheet("background: transparent")
         self.view.setGeometry(0, 0, virtual_screen.width(), virtual_screen.height())
         self.view.setInteractive(False)
+        self.view.setSceneRect(0, 0, virtual_screen.width(), virtual_screen.height())
+        self.view.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
 
         self.transparent_pen = QPen()
         self.transparent_pen.setBrush(Qt.BrushStyle.NoBrush)
 
         self.setGeometry(virtual_screen)
+        self.logger.debug("Overlay: virtual_screen=%s, window_geometry=%s", virtual_screen, self.geometry())
 
     def add_instance(
         self, instance: "GameInstance"
@@ -73,11 +76,12 @@ class DesktopWideOverlay(QMainWindow):
         instance.focusChanged.connect(focusChanged)
 
         instance_pos = instance.get_position()
-        gfx = QGraphicsRectItem(instance_pos.x(), instance_pos.y(), instance_pos.width(), instance_pos.height())
+        gfx = QGraphicsRectItem(0, 0, instance_pos.width(), instance_pos.height())
         gfx.setPen(self.transparent_pen)
         gfx.setPos(instance_pos.x(), instance_pos.y())
         self.scene.addItem(gfx)
         self._instances[instance.wid] = gfx
+        self.logger.debug("add_instance: game_pos=%s, gfx_pos=(%f,%f)", instance_pos, gfx.pos().x(), gfx.pos().y())
 
         def disconnect():
             gfx.hide()
