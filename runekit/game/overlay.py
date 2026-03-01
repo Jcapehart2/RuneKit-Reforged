@@ -2,7 +2,7 @@ import logging
 from typing import TYPE_CHECKING, Callable, Tuple, Dict
 
 import numpy as np
-from PySide6.QtCore import Qt, QRect, QTimer
+from PySide6.QtCore import Qt, QPoint, QRect, QTimer
 from PySide6.QtGui import QGuiApplication, QPen
 from PySide6.QtWidgets import (
     QMainWindow,
@@ -78,9 +78,11 @@ class DesktopWideOverlay(QMainWindow):
         instance_pos = instance.get_position()
         gfx = QGraphicsRectItem(0, 0, instance_pos.width(), instance_pos.height())
         gfx.setPen(self.transparent_pen)
-        # HACK: hardcoded Y offset correction for macOS overlay positioning
-        overlay_y_offset = -60
-        gfx.setPos(instance_pos.x(), instance_pos.y() + overlay_y_offset)
+        # Map global screen coordinates into the view's scene coordinate space.
+        # This handles platform-specific offsets (e.g. macOS menu bar, multi-monitor
+        # virtual desktop origin) without any hardcoded values.
+        scene_pos = self.view.mapFromGlobal(QPoint(instance_pos.x(), instance_pos.y()))
+        gfx.setPos(scene_pos.x(), scene_pos.y())
         self.scene.addItem(gfx)
         self._instances[instance.wid] = gfx
         self.logger.debug("add_instance: game_pos=%s, gfx_pos=(%f,%f)", instance_pos, gfx.pos().x(), gfx.pos().y())
@@ -100,9 +102,8 @@ class DesktopWideOverlay(QMainWindow):
     def on_instance_moved(self, instance, pos: QRect):
         rect = self._instances[instance.wid]
         rect.setRect(0, 0, pos.width(), pos.height())
-        # HACK: hardcoded Y offset correction for macOS overlay positioning
-        overlay_y_offset = -60
-        rect.setPos(pos.x(), pos.y() + overlay_y_offset)
+        scene_pos = self.view.mapFromGlobal(QPoint(pos.x(), pos.y()))
+        rect.setPos(scene_pos.x(), scene_pos.y())
 
     def check_compatibility(self):
         QTimer.singleShot(300, self._check_compatibility)
