@@ -136,11 +136,41 @@ class QuartzGameInstance(PsUtilNetStat, GameInstance):
         objc.context.unregister(self)
         self._overlay_disconnect()
 
+    def _get_title_bar_height(self) -> int:
+        """Get the title bar height in points. Returns 0 for borderless windows."""
+        try:
+            err, ax_window = ApplicationServices.AXUIElementCopyAttributeValue(
+                self._ax_element, ApplicationServices.kAXFocusedWindowAttribute, None
+            )
+            if err == 0 and ax_window:
+                err, position = ApplicationServices.AXUIElementCopyAttributeValue(
+                    ax_window, ApplicationServices.kAXPositionAttribute, None
+                )
+                err2, size = ApplicationServices.AXUIElementCopyAttributeValue(
+                    ax_window, ApplicationServices.kAXSizeAttribute, None
+                )
+                if err == 0 and err2 == 0:
+                    _, pos_point = ApplicationServices.AXValueGetValue(
+                        position, ApplicationServices.kAXValueCGPointType, None
+                    )
+                    frame_rect = cgrectref_to_qrect(
+                        Quartz.CGWindowListCreateDescriptionFromArray([self.wid])[0][Quartz.kCGWindowBounds]
+                    )
+                    return int(pos_point.y - frame_rect.y())
+        except Exception as e:
+            self.logger.warning("Failed to get title bar height: %s", e)
+        return 0
+
     def get_position(self) -> QRect:
         # The docs say this API is expensive...
         infos = Quartz.CGWindowListCreateDescriptionFromArray([self.wid])
         info = infos[0]  # FIXME: what if window closed
-        return cgrectref_to_qrect(info[Quartz.kCGWindowBounds])
+        rect = cgrectref_to_qrect(info[Quartz.kCGWindowBounds])
+        tb = self._get_title_bar_height()
+        if tb > 0:
+            rect = QRect(rect.x(), rect.y() + tb, rect.width(), rect.height() - tb)
+        self.logger.debug("get_position: %s (title_bar=%d)", rect, tb)
+        return rect
 
     def get_scaling(self) -> float:
         screen = QGuiApplication.screenAt(self.get_position().topLeft())
@@ -158,14 +188,22 @@ class QuartzGameInstance(PsUtilNetStat, GameInstance):
         )
 
     def grab_game(self) -> Image:
-        # FIXME: Crop title bar
         if (time.monotonic() - self.__game_last_grab) * 1000 < self.refresh_rate:
             return self.__game_last_image
 
-        imgref = Quartz.CGWindowListCreateImageFromArray(
-            Quartz.CGRectNull,
-            [self.wid],
-            Quartz.kCGWindowImageBoundsIgnoreFraming,
+        # Use region-based capture via CGWindowListCreateImage instead of
+        # CGWindowListCreateImageFromArray, which is broken on macOS 15+.
+        # Use kCGWindowListOptionIncludingWindow to capture only the game
+        # window, excluding RuneKit's own overlay windows above it.
+        pos = self.get_position()  # already excludes title bar
+        imgref = Quartz.CGWindowListCreateImage(
+            Quartz.CGRect(
+                Quartz.CGPoint(pos.x(), pos.y()),
+                Quartz.CGSize(pos.width(), pos.height()),
+            ),
+            Quartz.kCGWindowListOptionIncludingWindow,
+            self.wid,
+            Quartz.kCGWindowImageDefault,
         )
         if not imgref:
             self.manager.request_accessibility_popup.emit()
@@ -173,6 +211,7 @@ class QuartzGameInstance(PsUtilNetStat, GameInstance):
 
         out = cgimageref_to_image(imgref)
         scale = self.get_scaling()
+        self.logger.debug("grab_game: raw image=%dx%d, scale=%f", out.width, out.height, scale)
         if scale > 1:
             out = out.resize(
                 (int(out.width / scale), int(out.height / scale)), Image.NEAREST

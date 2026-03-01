@@ -2,7 +2,7 @@ import logging
 from typing import TYPE_CHECKING, Callable, Tuple, Dict
 
 import numpy as np
-from PySide6.QtCore import Qt, QRect, QTimer
+from PySide6.QtCore import Qt, QPoint, QRect, QTimer
 from PySide6.QtGui import QGuiApplication, QPen
 from PySide6.QtWidgets import (
     QMainWindow,
@@ -56,11 +56,14 @@ class DesktopWideOverlay(QMainWindow):
         self.view.setStyleSheet("background: transparent")
         self.view.setGeometry(0, 0, virtual_screen.width(), virtual_screen.height())
         self.view.setInteractive(False)
+        self.view.setSceneRect(0, 0, virtual_screen.width(), virtual_screen.height())
+        self.view.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
 
         self.transparent_pen = QPen()
         self.transparent_pen.setBrush(Qt.BrushStyle.NoBrush)
 
         self.setGeometry(virtual_screen)
+        self.logger.debug("Overlay: virtual_screen=%s, window_geometry=%s", virtual_screen, self.geometry())
 
     def add_instance(
         self, instance: "GameInstance"
@@ -73,11 +76,16 @@ class DesktopWideOverlay(QMainWindow):
         instance.focusChanged.connect(focusChanged)
 
         instance_pos = instance.get_position()
-        gfx = QGraphicsRectItem(instance_pos.x(), instance_pos.y(), instance_pos.width(), instance_pos.height())
+        gfx = QGraphicsRectItem(0, 0, instance_pos.width(), instance_pos.height())
         gfx.setPen(self.transparent_pen)
-        gfx.setPos(instance_pos.x(), instance_pos.y())
+        # Map global screen coordinates into the view's scene coordinate space.
+        # This handles platform-specific offsets (e.g. macOS menu bar, multi-monitor
+        # virtual desktop origin) without any hardcoded values.
+        scene_pos = self.view.mapFromGlobal(QPoint(instance_pos.x(), instance_pos.y()))
+        gfx.setPos(scene_pos.x(), scene_pos.y())
         self.scene.addItem(gfx)
         self._instances[instance.wid] = gfx
+        self.logger.debug("add_instance: game_pos=%s, gfx_pos=(%f,%f)", instance_pos, gfx.pos().x(), gfx.pos().y())
 
         def disconnect():
             gfx.hide()
@@ -94,7 +102,8 @@ class DesktopWideOverlay(QMainWindow):
     def on_instance_moved(self, instance, pos: QRect):
         rect = self._instances[instance.wid]
         rect.setRect(0, 0, pos.width(), pos.height())
-        rect.setPos(pos.x(), pos.y())
+        scene_pos = self.view.mapFromGlobal(QPoint(pos.x(), pos.y()))
+        rect.setPos(scene_pos.x(), scene_pos.y())
 
     def check_compatibility(self):
         QTimer.singleShot(300, self._check_compatibility)
