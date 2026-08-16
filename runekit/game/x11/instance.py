@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QGraphicsItem
 
 from runekit.game.instance import GameInstance
 from runekit.game.psutil_mixins import PsUtilNetStat
-from runekit.game.qt import QtGrabMixin, QtEmbedMixin
+from runekit.game.qt import QtGrabMixin, QtEmbedMixin, is_wayland
 from .ximage import zpixmap_shm_to_image
 
 if TYPE_CHECKING:
@@ -86,14 +86,30 @@ class X11GameInstance(QtGrabMixin, QtEmbedMixin, PsUtilNetStat, GameInstance):
         if self.cached_position:
             return self.cached_position
 
-        geom = self.manager.connection.core.GetGeometry(self.wid).reply()
-        translated = self.manager.connection.core.TranslateCoordinates(
-            self.wid, self.manager.screen.root, 0, 0
-        ).reply()
+        if is_wayland():
+            # Qt maps the foreign window through the DPR, while raw X11
+            # coordinates are physical pixels and would misplace the overlay.
+            qt_geom = self.qwindow.geometry()
 
-        self.cached_position = QRect(
-            translated.dst_x, translated.dst_y, geom.width, geom.height
-        )
+            self.logger.debug(
+                "Qt game geometry: x=%d y=%d w=%d h=%d DPR=%s",
+                qt_geom.x(),
+                qt_geom.y(),
+                qt_geom.width(),
+                qt_geom.height(),
+                self.qwindow.devicePixelRatio(),
+            )
+
+            self.cached_position = QRect(qt_geom)
+        else:
+            geom = self.manager.connection.core.GetGeometry(self.wid).reply()
+            translated = self.manager.connection.core.TranslateCoordinates(
+                self.wid, self.manager.screen.root, 0, 0
+            ).reply()
+
+            self.cached_position = QRect(
+                translated.dst_x, translated.dst_y, geom.width, geom.height
+            )
         return self.cached_position
 
     def get_scaling(self) -> float:
@@ -104,6 +120,8 @@ class X11GameInstance(QtGrabMixin, QtEmbedMixin, PsUtilNetStat, GameInstance):
             pos.setY(0)
 
         screen = QGuiApplication.screenAt(pos)
+        if screen is None:
+            screen = QGuiApplication.primaryScreen()
         return screen.devicePixelRatio()
 
     def is_focused(self) -> bool:
@@ -162,10 +180,23 @@ class X11GameInstance(QtGrabMixin, QtEmbedMixin, PsUtilNetStat, GameInstance):
     def on_config(self, evt: xcffib.xproto.ConfigureNotifyEvent):
         self.name_pixmap()
 
-        translated = self.manager.connection.core.TranslateCoordinates(
-            self.wid, self.manager.screen.root, 0, 0
-        ).reply()
-        size = QRect(translated.dst_x, translated.dst_y, evt.width, evt.height)
+        if is_wayland():
+            qt_geom = self.qwindow.geometry()
+            size = QRect(qt_geom)
+
+            self.logger.debug(
+                "Qt game geometry changed: x=%d y=%d w=%d h=%d DPR=%s",
+                size.x(),
+                size.y(),
+                size.width(),
+                size.height(),
+                self.qwindow.devicePixelRatio(),
+            )
+        else:
+            translated = self.manager.connection.core.TranslateCoordinates(
+                self.wid, self.manager.screen.root, 0, 0
+            ).reply()
+            size = QRect(translated.dst_x, translated.dst_y, evt.width, evt.height)
 
         self.cached_position = size
         self.positionChanged.emit(size)

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QGraphicsRectItem,
 )
 
-from .qt import qpixmap_to_np
+from .qt import qpixmap_to_np, is_wayland
 from ..image import is_color_percent_gte
 
 if TYPE_CHECKING:
@@ -73,7 +73,7 @@ class DesktopWideOverlay(QMainWindow):
         instance.focusChanged.connect(focusChanged)
 
         instance_pos = instance.get_position()
-        gfx = QGraphicsRectItem(instance_pos.x(), instance_pos.y(), instance_pos.width(), instance_pos.height())
+        gfx = QGraphicsRectItem(0, 0, instance_pos.width(), instance_pos.height())
         gfx.setPen(self.transparent_pen)
         gfx.setPos(instance_pos.x(), instance_pos.y())
         self.scene.addItem(gfx)
@@ -102,7 +102,19 @@ class DesktopWideOverlay(QMainWindow):
     def _check_compatibility(self):
         # If we cause black screen then hide ourself out of shame...
         screenshot = QGuiApplication.primaryScreen().grabWindow(0)
+        if screenshot.isNull():
+            self.logger.warning(
+                "Screen grab unavailable; skipping compatibility check."
+            )
+            return
         image = qpixmap_to_np(screenshot)
         if is_color_percent_gte(image, color=[0, 0, 0], percent=0.95):
+            if is_wayland():
+                # XWayland's root window is always black, so this check can't
+                # tell whether the overlay is the culprit. Never hide there.
+                self.logger.warning(
+                    "Detected black screen condition. Ignoring compatibility check."
+                )
+                return
             self.logger.warning("Detected black screen condition. Disabling overlay")
             self.hide()
