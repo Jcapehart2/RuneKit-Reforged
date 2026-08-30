@@ -1,4 +1,4 @@
-import time
+import logging
 from functools import reduce
 from typing import List, Dict, Optional, Union
 
@@ -12,6 +12,8 @@ from .instance import QuartzGameInstance
 from runekit.game.overlay import DesktopWideOverlay
 from ..instance import GameInstance
 from ..manager import GameManager
+
+logger = logging.getLogger(__name__)
 
 has_prompted_accessibility = False
 
@@ -33,8 +35,11 @@ class QuartzGameManager(GameManager):
                 ApplicationServices.kAXTrustedCheckOptionPrompt: True,
             }
         )
-        while not ApplicationServices.AXIsProcessTrusted():
-            time.sleep(0.1)
+        if not ApplicationServices.AXIsProcessTrusted():
+            logger.warning(
+                "Accessibility permission not granted. Grant it to your terminal, "
+                "then restart RuneKit."
+            )
 
         self._setup_overlay()
 
@@ -54,17 +59,24 @@ class QuartzGameManager(GameManager):
             self._on_input,
             None,
         )
+
+        if self._tap is None:
+            logger.warning("Could not create event tap. Alt+1 will not work.")
+            return
+
         source = Quartz.CFMachPortCreateRunLoopSource(None, self._tap, 0)
         Quartz.CFRunLoopAddSource(
             Quartz.CFRunLoopGetCurrent(), source, Quartz.kCFRunLoopCommonModes
         )
+
+        Quartz.CGEventTapEnable(self._tap, True)
+
 
     def _setup_overlay(self):
         self.overlay = DesktopWideOverlay()
 
         def start():
             self.overlay.show()
-            self.overlay.check_compatibility()
 
         # Seems like QGraphicsView has a delay before applying stylesheet
         # Put some delay to allow it to initialize and not flash

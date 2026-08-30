@@ -43,6 +43,7 @@ def cgimageref_to_image(imgref) -> Image:
     py_buf.seek(0)
 
     out = Image.open(py_buf, formats=("TIFF",))
+    out.load()
 
     if _debug_dump_file:
         out.save(os.path.join(tempfile.gettempdir(), "game.bmp"))
@@ -165,19 +166,15 @@ class QuartzGameInstance(PsUtilNetStat, GameInstance):
         imgref = Quartz.CGWindowListCreateImageFromArray(
             Quartz.CGRectNull,
             [self.wid],
-            Quartz.kCGWindowImageBoundsIgnoreFraming,
+            Quartz.kCGWindowImageBoundsIgnoreFraming
+            | Quartz.kCGWindowImageNominalResolution,
         )
         if not imgref:
             self.manager.request_accessibility_popup.emit()
             raise NoCapturePermission
 
         out = cgimageref_to_image(imgref)
-        scale = self.get_scaling()
-        if scale > 1:
-            out = out.resize(
-                (int(out.width / scale), int(out.height / scale)), Image.NEAREST
-            )
-
+        
         self.__game_last_grab = time.monotonic()
         self.__game_last_image = out
         return out
@@ -187,14 +184,20 @@ class QuartzGameInstance(PsUtilNetStat, GameInstance):
             Quartz.CGRect(Quartz.CGPoint(x, y), Quartz.CGSize(w, h)),
             Quartz.kCGWindowListOptionAll,
             Quartz.kCGNullWindowID,
-            Quartz.kCGWindowImageDefault,
+            Quartz.kCGWindowImageNominalResolution,
         )
+        
+        if not imgref:
+            self.manager.request_accessibility_popup.emit()
+            raise NoCapturePermission
+            
         out = cgimageref_to_image(imgref)
-        return out.resize((w, h), Image.NEAREST)
+        if out.size != (w, h):
+            out = out.resize((w, h), Image.NEAREST)
+        return out
 
     def get_overlay_area(self) -> QGraphicsItem:
         return self.overlay
-
 
 class AXAPIError(Exception):
     mapping = {
